@@ -2,22 +2,26 @@
   "url": "https://context7.com/checkthatphone/checkthatphone-node",
   "public_key": "pk_myACxfWPzrWxBwYpxwudD",
   "projectTitle": "CheckThatPhone Node.js SDK",
-  "description": "Official Node.js client for the CheckThatPhone phone validation API: US and Canada carrier lookup, line type, portability, deliverability, GeoIP and timezone, TCPA litigator screening and a free state do-not-call scrub in one call.",
+  "description": "Official Node.js client for the CheckThatPhone phone validation API: US and Canada number validity, line type, carrier, porting, whether the line can take a text, a TCPA litigator check, a landline SMS check, and free state do-not-call and complainer checks.",
   "excludeFolders": [
     "src",
     "test",
     ".github"
   ],
   "rules": [
-    "Phone numbers must be US or Canadian: 10 digits, or 11 digits starting with 1. Strip formatting before calling client.lookup(); anything else is rejected with HTTP 400 and costs nothing.",
+    "client.lookup(phone, { ip, checks }) calls API v2 and returns the record itself: number, carrier, sms, compliance, location, ip_location, meta. Values are real booleans and nulls. A key is never missing; null means not known.",
+    "Phone numbers are US or Canadian. Pass them as written; formatting is ignored. A number that cannot exist is not an error: number.valid is false, number.invalid_reason says why, and the lookup costs 0 credits.",
     "Keep the API key server-side, e.g. new CheckThatPhone(process.env.CHECKTHATPHONE_API_KEY). Never call the API from browser code.",
-    "Every value in result.data is a string: compare with 'true' / 'false' (result.data.deliverable === 'true'), never with booleans.",
-    "Use result.data.action and result.data.deliverable as the recommendation for a number. Do not re-derive deliverability from raw carrier fields.",
-    "Pass options.ip (the contact's IP address) whenever you have it: it upgrades location to city level and sets an IANA timezone (result.data.timezone) at no extra credit. Without it, location falls back to the area code.",
-    "Add-ons are opt-in flags on the options object. litigatorFilter costs +1 credit per lookup; landlineSmsLookup costs +1 credit only when the number is a landline. Enable only the add-ons you read.",
-    "dncState (state do-not-call registries) and dncComplainer (national complainer list) are free add-ons. dncOther is a deprecated alias that enables both DNC checks.",
-    "With dncState, read result.data.dncStateChecked before dncStateResult: both are absent for the 12 states with no registry data (not checked, never clear), and 'error' means the check could not complete.",
-    "Catch CheckThatPhoneError and check err.retryable before retrying; a 429 means the per-minute rate limit was hit, so back off. Failed and invalid requests cost 0 credits.",
-    "One lookup costs one credit plus any add-ons (result.creditsUsed). The free tier is 500 lookups per month and hard-capped, so cache results if you re-check the same numbers often."
+    "A lookup costs 1 credit. Checks are opt-in: checks: ['litigator', 'landline_sms', 'dnc_state', 'dnc_complainer']. litigator costs 1 credit when requested, landline_sms 1 credit only when it ran, and the two DNC checks are free.",
+    "Each check result has a status; read it first. Only 'checked' carries a result (match, listed, enabled). not_requested, not_applicable, not_covered, skipped and error mean the answer is not known, never that the number is clear.",
+    "sms.line_can_receive is a fact about the line (valid, takes texts, not recently deactivated). It is not advice to send. Litigator and DNC results never change it; read them in result.compliance. sms.reasons says why it is false.",
+    "result.location is where the number was issued (its area code and exchange), not where the person is now. result.ip_location describes the IP address passed as options.ip and is null when none was sent.",
+    "dnc_state checks the state do-not-call lists of 38 states plus DC. It does not look at the federal Do Not Call registry. For the other 12 states and for numbers outside the US its status is not_covered.",
+    "Fixed vocabularies are open (line_type, check status, reasons, error codes): the API can add a value. Give code a default branch, and never treat a status you do not know as clear.",
+    "Catch CheckThatPhoneError and branch on err.code (rate_limited, quota_exceeded, unauthorized, unknown_check) and err.status, never on err.title or err.detail. err.retryAfter is the wait in seconds. A request that ends in an error costs 0 credits.",
+    "Numbers 555-0100 to 555-0199 in any area code are test numbers: fixed answers at 0 credits. The last two digits pick the case: 00 mobile, 01 landline, 02 text-enabled landline, 03 deactivated, 04 litigator match, 05 DNC listed, 06 not assigned.",
+    "client.numberInfo(phone) returns formats, area code and time zones with no carrier data. It costs 0 credits.",
+    "Version 1.0 has no API v1 call. API v1 keeps working: code that needs it uses the 0.2.x releases (npm install checkthatphone@0.2). Do not guess v1 fields: the v1 reference at https://checkthatphone.com/docs/v1 opens after sign-in.",
+    "The Free plan includes 500 credits a month and stops at its allowance (error code quota_exceeded). Build and test against the test numbers, which cost nothing."
   ]
 }

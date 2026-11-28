@@ -5,87 +5,28 @@
  * Zero runtime dependencies — uses the global fetch available in Node 18+.
  */
 
-export interface LookupOptions {
-  /** IPv4/IPv6 of the number's owner — enables precise GeoIP + timezone. */
-  ip?: string;
-  /** TCPA litigator scrub (+1 credit). Adds litigator, litigator_type, litigator_name. */
-  litigatorFilter?: boolean;
-  /** Landline SMS reachability (+1 credit, landlines only). Adds dipMessaging* fields. */
-  landlineSmsLookup?: boolean;
-  /** State do-not-call registry check (free; 38 states plus DC). Adds
-   *  dncStateChecked and dncStateResult; both are absent for the 12 states
-   *  with no registry data, so "absent" means not checked, never clear. */
-  dncState?: boolean;
-  /** National complainer-list check (free). Adds dncComplainerChecked and
-   *  dncComplainerResult. */
-  dncComplainer?: boolean;
-  /** @deprecated Use dncState and dncComplainer. Turns both on; the client
-   *  sends the two new flags, never the legacy one. */
-  dncOther?: boolean;
-}
+import { CheckThatPhoneError, parseRetryAfter } from './errors';
+import type { LookupOptions, LookupResult, NumberInfo } from './types';
 
-/**
- * Fields returned by the API. All values are strings unless noted — the API
- * uses string booleans ("true"/"false"). Add-on fields are present only when
- * the matching flag was sent (and, for dipMessaging*, when the number is a
- * landline). See https://checkthatphone.com/docs for the full field reference.
- */
-export interface LookupData {
-  subscriber?: string;
-  optDate?: string;
-  action?: string;
-  deliverable?: string;
-  reason?: string;
-  nanpType?: string;
-  blackList?: string;
-  smsEligible?: string;
-  doNotSms?: string;
-  deactivationDate?: string;
-  ipResult?: string;
-  dip?: string;
-  dipLrn?: string;
-  dipPorted?: string;
-  dipOcn?: string;
-  dipCarrier?: string;
-  dipCarrierSubType?: string;
-  dipCarrierType?: string;
-  geoCountry?: string;
-  geoState?: string;
-  geoCity?: string;
-  geoMetro?: number;
-  geoSource?: string;
-  timezone?: string;
-  tzOffset?: number;
-  litigator?: string;
-  litigator_type?: string;
-  litigator_name?: string;
-  dipMessagingLookup?: string;
-  dipMessagingEnabled?: string;
-  dipMessagingProvider?: string;
-  dipMessagingRefId?: string;
-  dipMessagingCountryCode?: string;
-  /** "true" when the state check ran; "error" when it could not complete
-   *  (treat as unavailable, not clear). Absent for uncovered states. */
-  dncStateChecked?: string;
-  /** "STATE DNC" on a registry match, "" otherwise. Only when dncStateChecked is "true". */
-  dncStateResult?: string;
-  /** "true" when the complainer check ran; "error" when it could not complete. */
-  dncComplainerChecked?: string;
-  /** "DNC COMPLAINER" on a match, "" otherwise. Only when dncComplainerChecked is "true". */
-  dncComplainerResult?: string;
-  /** Legacy: "true" when either DNC check ran. */
-  dncOtherChecked?: string;
-  /** @deprecated Same answer as dncStateChecked. */
-  dncStateCovered?: string;
-  [key: string]: unknown;
-}
-
-export interface LookupResponse {
-  success: boolean;
-  /** Credits this call drew from your plan (0 on failures). */
-  creditsUsed: number;
-  data: LookupData;
-}
+export { CheckThatPhoneError } from './errors';
+export type { ErrorCode } from './errors';
+export type {
+  AreaCodeKind,
+  Carrier,
+  Check,
+  CheckName,
+  CheckStatus,
+  InvalidReason,
+  IpLocation,
+  LineType,
+  LitigatorType,
+  LookupOptions,
+  LookupResult,
+  NumberInfo,
+  OriginalCarrier,
+  SmsReason,
+  TimeZone,
+} from './types';
 
 export interface ClientOptions {
   /** Override the API base URL. You almost never need this. */
@@ -94,28 +35,14 @@ export interface ClientOptions {
   timeoutMs?: number;
 }
 
-/** Error raised for non-2xx API responses. */
-export class CheckThatPhoneError extends Error {
-  /** HTTP status (400 invalid input, 401 bad key, 402 quota, 429 rate limit, 502 upstream). */
-  readonly status: number;
-  /** Machine-readable error string from the API. */
-  readonly code: string;
-  /** Human-readable detail, when the API provides one. */
-  readonly detail?: string;
+export const VERSION = '1.0.0';
 
-  constructor(status: number, code: string, detail?: string) {
-    super(detail ? `${code}: ${detail}` : code);
-    this.name = 'CheckThatPhoneError';
-    this.status = status;
-    this.code = code;
-    this.detail = detail;
-  }
+/** The options `lookup` takes. It refuses any other. */
+const LOOKUP_OPTIONS: ReadonlySet<string> = new Set(['ip', 'checks']);
 
-  /** True for errors where retrying the identical request may succeed. */
-  get retryable(): boolean {
-    return this.status === 429 || this.status >= 500;
-  }
-}
+type Json = Record<string, unknown>;
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
 export class CheckThatPhone {
   private readonly apiKey: string;
@@ -132,48 +59,78 @@ export class CheckThatPhone {
   }
 
   /**
-   * Validate one US/Canada phone number.
+   * Look up one US or Canadian phone number.
    *
-   * @param phone 10-digit number (11-digit with leading 1 also accepted);
-   *              non-digits are ignored, so "(818) 292-5409" is fine.
+   * A number that cannot exist is not an error: the record comes back with
+   * `number.valid` false and the rule it breaks in `number.invalid_reason`,
+   * at 0 credits.
+   *
+   * @param phone The number as written: "2125550100", "(212) 555-0100" and
+   *              "+1 212-555-0100" are all fine.
+   * @param options `ip` and the optional `checks` to run.
    */
-  async lookup(phone: string, options: LookupOptions = {}): Promise<LookupResponse> {
-    const body: Record<string, unknown> = { phone };
+  async lookup(phone: string, options: LookupOptions = {}): Promise<LookupResult> {
+    // An option this method does not take would be left out of the request,
+    // and a check it was meant to ask for would silently not run. Refuse it
+    // here, before anything is sent.
+    for (const [name, value] of Object.entries(options)) {
+      if (value !== undefined && !LOOKUP_OPTIONS.has(name)) {
+        throw new TypeError(
+          `CheckThatPhone: "${name}" is not an option lookup() takes in 1.0. Its options are "ip" and "checks". See "Upgrading from 0.x" in the README.`
+        );
+      }
+    }
+    const body: Json = { phone };
     if (options.ip) body.ip = options.ip;
-    if (options.litigatorFilter) body.litigatorFilter = true;
-    if (options.landlineSmsLookup) body.landlineSmsLookup = true;
-    if (options.dncState || options.dncOther) body.dncState = true;
-    if (options.dncComplainer || options.dncOther) body.dncComplainer = true;
+    if (options.checks !== undefined) body.checks = options.checks;
+    return this.request<LookupResult>('POST', '/v2/lookup', body);
+  }
 
-    const res = await fetch(`${this.baseUrl}/v1/lookup`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.apiKey}`,
-        'content-type': 'application/json',
-        'user-agent': `checkthatphone-node/${VERSION}`,
-      },
-      body: JSON.stringify(body),
+  /**
+   * What a number tells on its own: whether it can exist, how to write it,
+   * and its area code's country, region, kind and time zones. No carrier
+   * data. Free: it costs 0 credits.
+   */
+  async numberInfo(phone: string): Promise<NumberInfo> {
+    return this.request<NumberInfo>('GET', `/v2/number-info/${encodeURIComponent(phone)}`);
+  }
+
+  private async request<T>(method: 'GET' | 'POST', path: string, body?: Json): Promise<T> {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${this.apiKey}`,
+      'user-agent': `checkthatphone-node/${VERSION}`,
+    };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
 
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const parsed: unknown = await res.json().catch(() => undefined);
+    const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+    const payload: Json = isObject ? (parsed as Json) : {};
+    const requestId = res.headers.get('x-request-id') ?? undefined;
 
     if (!res.ok) {
+      // A problem document carries `code`. An answer that is not one falls
+      // back to its `error` text, then to the HTTP status.
       throw new CheckThatPhoneError(
         res.status,
-        typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`,
-        typeof payload.detail === 'string' ? payload.detail : undefined
+        text(payload.code) ?? text(payload.error) ?? `HTTP ${res.status}`,
+        text(payload.detail),
+        { title: text(payload.title), requestId, retryAfter: parseRetryAfter(res.headers.get('retry-after')) }
       );
     }
-
-    return {
-      success: payload.success === true,
-      creditsUsed: typeof payload.credits_used === 'number' ? payload.credits_used : 0,
-      data: (payload.data ?? {}) as LookupData,
-    };
+    if (!isObject) {
+      throw new CheckThatPhoneError(res.status, 'invalid_response', 'The API answered with a body that is not a JSON object.', {
+        requestId,
+      });
+    }
+    return payload as T;
   }
 }
-
-export const VERSION = '0.2.1';
 
 export default CheckThatPhone;
