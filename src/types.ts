@@ -78,7 +78,7 @@ export type Check<Result> =
  * The kind of line.
  * - `mobile`: on a mobile carrier.
  * - `landline`: on a landline carrier. This includes most internet phone
- *   (VoIP) numbers; `carrier.category` says more.
+ *   (VoIP) numbers; `carrier.voip_provider` says which.
  * - `toll_free`: 800, 833, 844, 855, 866, 877 or 888.
  * - `premium`: 900.
  * - `non_geographic`: a code that belongs to no place, such as 500 or 700.
@@ -163,11 +163,16 @@ export interface Carrier {
    */
   brand: string | null;
   /**
-   * True when the carrier is on our list of internet-phone and wholesale
-   * providers, whose numbers are mostly used by calling and texting apps and
-   * business phone systems. A fact about the carrier, not about the person:
-   * many real customers use such numbers. False means the carrier is not on
-   * our list, not that the line is a traditional one. Null when the lookup
+   * VoIP detection, by carrier: true when the carrier is an internet-phone
+   * (VoIP) provider, such as Bandwidth, Twilio or a cable phone service. It
+   * describes the carrier, not the person: many real customers use these
+   * numbers. Null when the lookup names no carrier.
+   */
+  voip_provider: boolean | null;
+  /**
+   * True when the carrier is one of the wholesale providers behind calling
+   * and texting apps and business phone systems (Bandwidth, Twilio, Telnyx
+   * and similar). A narrower fact than `voip_provider`. Null when the lookup
    * names no carrier.
    */
   voip_wholesale: boolean | null;

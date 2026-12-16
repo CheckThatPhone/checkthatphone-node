@@ -82,7 +82,7 @@ The result has seven parts:
 | Part | What it holds |
 | --- | --- |
 | `number` | The number itself: how to write it (`e164`, `national`, `international`, `rfc3966`), `valid`, `invalid_reason`, `line_type`, `ported`, `deactivation_date`, `original_carrier`, `test_number`. |
-| `carrier` | The carrier that serves the number now: `name`, `brand`, `voip_wholesale`, `ocn`, `lrn`, `category`. Null for a number that is not assigned. |
+| `carrier` | The carrier that serves the number now: `name`, `brand`, `voip_provider`, `voip_wholesale`, `ocn`, `lrn`, `category`. Null for a number that is not assigned. |
 | `sms` | Whether the line can take a text: `line_can_receive`, `reasons`, and the landline SMS check in `landline`. |
 | `compliance` | The checks you asked for: `litigator`, `dnc_state`, `dnc_complainer`. |
 | `location` | Where the number was issued: `country`, `region`, `regions`, `city`, `rate_center`, `time_zones`. |
@@ -112,6 +112,7 @@ A key never disappears from a result. `null` means "not known". Values are real 
   "carrier": {
     "name": "Test Wireless",
     "brand": "Test Wireless",
+    "voip_provider": false,
     "voip_wholesale": false,
     "ocn": "TEST",
     "lrn": "2125550104",
@@ -232,7 +233,7 @@ For a test number no IP lookup is made, so `ip_location.located` is false.
 
 `carrier` is the carrier that serves the number now. `carrier.name` is the company that holds the number, so one network appears under several names (`AT&T Illinois`, `AT&T Mobility`). `carrier.brand` is one name for the carrier and its variants (`AT&T`).
 
-`carrier.voip_wholesale` is true when the carrier is on our list of internet-phone and wholesale providers, whose numbers are mostly used by calling and texting apps and business phone systems. It is a fact about the carrier, not about the person: many real customers use such numbers. False means the carrier is not on our list, not that the line is a traditional one.
+`carrier.voip_provider` is VoIP detection, by carrier: it is true when the carrier is an internet-phone (VoIP) provider, such as Bandwidth, Twilio or a cable phone service. There is no VoIP line type: these numbers usually come back as `landline`. It describes the carrier, not the person: many real customers use these numbers. `carrier.voip_wholesale` is the narrower fact: true for the wholesale providers behind calling and texting apps.
 
 `number.original_carrier` is the company the number was first assigned to, not who serves it today. Its `name` and `brand` are written the same way as the carrier's, so the two can be compared. To learn whether a number was ported, read `number.ported`.
 
