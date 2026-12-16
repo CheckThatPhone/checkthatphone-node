@@ -371,6 +371,7 @@ describe('types', () => {
       carrier: {
         name: 'Test Wireless',
         brand: 'Test Wireless',
+        voip_provider: false,
         voip_wholesale: false,
         ocn: 'TEST',
         lrn: '2125550104',

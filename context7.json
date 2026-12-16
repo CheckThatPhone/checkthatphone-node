@@ -2,7 +2,7 @@
   "url": "https://context7.com/checkthatphone/checkthatphone-node",
   "public_key": "pk_myACxfWPzrWxBwYpxwudD",
   "projectTitle": "CheckThatPhone Node.js SDK",
-  "description": "Official Node.js client for the CheckThatPhone phone validation API: US and Canada number validity, line type, carrier, porting, whether the line can take a text, a TCPA litigator check, a landline SMS check, and free state do-not-call and complainer checks.",
+  "description": "Official Node.js client for the CheckThatPhone phone validation API: US and Canada number validity, line type, carrier, VoIP detection by carrier, porting, whether the line can take a text, a TCPA litigator check, a landline SMS check, and free state do-not-call and complainer checks.",
   "excludeFolders": [
     "src",
     "test",
@@ -15,6 +15,7 @@
     "A lookup costs 1 credit. Checks are opt-in: checks: ['litigator', 'landline_sms', 'dnc_state', 'dnc_complainer']. litigator costs 1 credit when requested, landline_sms 1 credit only when it ran, and the two DNC checks are free.",
     "Each check result has a status; read it first. Only 'checked' carries a result (match, listed, enabled). not_requested, not_applicable, not_covered, skipped and error mean the answer is not known, never that the number is clear.",
     "sms.line_can_receive is a fact about the line (valid, takes texts, not recently deactivated). It is not advice to send. Litigator and DNC results never change it; read them in result.compliance. sms.reasons says why it is false.",
+    "carrier.voip_provider is VoIP detection by carrier: true when the number's carrier is a VoIP provider. There is no VoIP line type; such numbers usually have line_type landline. It describes the carrier, not the person, and is not advice to block.",
     "result.location is where the number was issued (its area code and exchange), not where the person is now. result.ip_location describes the IP address passed as options.ip and is null when none was sent.",
     "dnc_state checks the state do-not-call lists of 38 states plus DC. It does not look at the federal Do Not Call registry. For the other 12 states and for numbers outside the US its status is not_covered.",
     "Fixed vocabularies are open (line_type, check status, reasons, error codes): the API can add a value. Give code a default branch, and never treat a status you do not know as clear.",

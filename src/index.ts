@@ -35,7 +35,7 @@ export interface ClientOptions {
   timeoutMs?: number;
 }
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 /** The options `lookup` takes. It refuses any other. */
 const LOOKUP_OPTIONS: ReadonlySet<string> = new Set(['ip', 'checks']);
